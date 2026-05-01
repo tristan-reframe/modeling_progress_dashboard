@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Modeling Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #181b24;
+    --surface2: #1f2330;
+    --border: #2a2f3d;
+    --border2: #353b4d;
+    --text: #e8eaf0;
+    --text-muted: #6b7280;
+    --text-dim: #9ca3af;
+    --accent: #4f8ef7;
+    --accent-dim: #1e3a6e;
+    --done: #22c55e;
+    --done-dim: #14532d;
+    --in-progress: #f59e0b;
+    --in-progress-dim: #451a03;
+    --blocked: #ef4444;
+    --blocked-dim: #450a0a;
+    --review: #a78bfa;
+    --review-dim: #2e1065;
+    --todo: #6b7280;
+    --todo-dim: #1f2330;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --font-sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 14px; min-height: 100vh; line-height: 1.5; }
+
+  /* ── Top bar ── */
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; z-index: 100; }
+  .topbar-left { display: flex; align-items: center; gap: 14px; }
+  .logo { font-family: var(--font-mono); font-size: 13px; font-weight: 600; letter-spacing: 0.08em; color: var(--accent); text-transform: uppercase; }
+  .divider-v { width: 1px; height: 20px; background: var(--border2); }
+  .project-label { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); letter-spacing: 0.05em; }
+  .topbar-stats { display: flex; gap: 20px; }
+  .stat { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+  .stat-val { font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--text); }
+  .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); }
+
+  /* ── Layout ── */
+  .layout { display: flex; height: calc(100vh - 53px); }
+
+  /* ── Sidebar ── */
+  .sidebar { width: 224px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; display: flex; flex-direction: column; }
+  .sidebar-header { padding: 16px 16px 10px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+  .module-list { flex: 1; padding: 8px 0; }
+  .module-item { display: flex; align-items: center; gap: 8px; padding: 9px 12px 9px 16px; cursor: pointer; transition: background 0.1s; border-left: 2px solid transparent; }
+  .module-item:hover { background: var(--surface2); }
+  .module-item.active { background: var(--surface2); border-left-color: var(--accent); }
+  .module-item.active .module-name { color: var(--accent); }
+  .module-name { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .module-pct { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
+  .mini-bar { width: 28px; height: 3px; background: var(--border2); border-radius: 2px; overflow: hidden; flex-shrink: 0; }
+  .mini-bar-fill { height: 100%; background: var(--done); border-radius: 2px; transition: width 0.3s; }
+  .btn-delete-module { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 3px; opacity: 0; transition: opacity 0.15s, color 0.15s; line-height: 1; flex-shrink: 0; }
+  .module-item:hover .btn-delete-module { opacity: 1; }
+  .btn-delete-module:hover { color: var(--blocked) !important; }
+  .sidebar-actions { padding: 12px; border-top: 1px solid var(--border); }
+  .btn-add-module { width: 100%; padding: 8px; background: transparent; border: 1px dashed var(--border2); color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; cursor: pointer; border-radius: 4px; transition: all 0.15s; }
+  .btn-add-module:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Main ── */
+  .main { flex: 1; overflow-y: auto; padding: 24px; }
+  .module-title-row { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; gap: 16px; }
+  .module-title { font-family: var(--font-mono); font-size: 22px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+  .module-subtitle { font-size: 12px; color: var(--text-muted); margin-top: 3px; font-family: var(--font-mono); }
+
+  /* ── Status legend ── */
+  .status-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); letter-spacing: 0.04em; }
+  .legend-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+  /* ── Progress ── */
+  .progress-section { margin-bottom: 24px; }
+  .progress-bar-full { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+  .progress-segments { display: flex; height: 100%; }
+  .seg { height: 100%; transition: width 0.4s ease; }
+  .seg-done { background: var(--done); }
+  .seg-review { background: var(--review); }
+  .seg-in-progress { background: var(--in-progress); }
+  .seg-blocked { background: var(--blocked); }
+  .progress-labels { display: flex; gap: 16px; flex-wrap: wrap; }
+  .prog-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+  .prog-label span { color: var(--text); font-weight: 500; }
+
+  /* ── Section grid ── */
+  .section-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .section-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .section-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface2); cursor: pointer; user-select: none; }
+  .section-name { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+  .section-progress { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+
+  /* ── Task rows ── */
+  .task-list { padding: 0; }
+  .task-item { border-bottom: 1px solid var(--border); }
+  .task-item:last-child { border-bottom: none; }
+  .task-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 14px; transition: background 0.1s; }
+  .task-row:hover { background: var(--surface2); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; cursor: pointer; transition: transform 0.15s; }
+  .status-dot:hover { transform: scale(1.4); }
+  .status-dot.todo { background: var(--todo); }
+  .status-dot.in-progress { background: var(--in-progress); }
+  .status-dot.blocked { background: var(--blocked); }
+  .status-dot.review { background: var(--review); }
+  .status-dot.done { background: var(--done); }
+  .task-name-cell { flex: 1; font-size: 13px; color: var(--text-dim); min-width: 0; }
+  .task-name-cell.done { color: var(--text-muted); text-decoration: line-through; }
+  .task-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .status-badge { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 6px; border-radius: 3px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .badge-todo { background: var(--todo-dim); color: var(--todo); border: 1px solid #374151; }
+  .badge-in-progress { background: var(--in-progress-dim); color: var(--in-progress); border: 1px solid #78350f; }
+  .badge-blocked { background: var(--blocked-dim); color: var(--blocked); border: 1px solid #7f1d1d; }
+  .badge-review { background: var(--review-dim); color: var(--review); border: 1px solid #4c1d95; }
+  .badge-done { background: var(--done-dim); color: var(--done); border: 1px solid #14532d; }
+  .btn-notes { background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 13px; padding: 2px 4px; border-radius: 3px; transition: color 0.15s; line-height: 1; }
+  .btn-notes:hover { color: var(--accent); }
+  .btn-notes.has-notes { color: var(--accent); opacity: 0.8; }
+  .btn-del-task { background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 13px; padding: 2px 4px; border-radius: 3px; transition: color 0.15s; line-height: 1; opacity: 0; }
+  .task-row:hover .btn-del-task { opacity: 1; }
+  .btn-del-task:hover { color: var(--blocked); }
+
+  /* ── Notes drawer ── */
+  .notes-drawer { background: var(--bg); border-top: 1px solid var(--border); padding: 10px 14px; display: none; }
+  .notes-drawer.open { display: block; }
+  .notes-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+  .notes-textarea { width: 100%; background: var(--surface); border: 1px solid var(--border2); color: var(--text); font-family: var(--font-sans); font-size: 12px; padding: 8px 10px; border-radius: 4px; resize: vertical; min-height: 60px; outline: none; line-height: 1.5; }
+  .notes-textarea:focus { border-color: var(--accent); }
+  .notes-textarea::placeholder { color: var(--text-muted); }
+  .notes-save-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+  .btn-save-notes { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); font-family: var(--font-mono); font-size: 10px; padding: 4px 12px; border-radius: 4px; cursor: pointer; letter-spacing: 0.04em; transition: all 0.15s; }
+  .btn-save-notes:hover { background: var(--accent); color: #fff; }
+
+  /* ── Add task ── */
+  .add-task-row { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+  .add-task-input { flex: 1; background: var(--bg); border: 1px solid var(--border2); color: var(--text); font-family: var(--font-sans); font-size: 12px; padding: 5px 8px; border-radius: 4px; outline: none; }
+  .add-task-input:focus { border-color: var(--accent); }
+  .add-task-input::placeholder { color: var(--text-muted); }
+  .btn-add-task { background: transparent; border: 1px solid var(--border2); color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; padding: 5px 10px; border-radius: 4px; cursor: pointer; transition: all 0.15s; white-space: nowrap; }
+  .btn-add-task:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Modal ── */
+  .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 8px; padding: 24px; width: 380px; max-width: 90vw; }
+  .modal h3 { font-family: var(--font-mono); font-size: 14px; font-weight: 600; margin-bottom: 6px; color: var(--text); letter-spacing: 0.04em; }
+  .modal p { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; }
+  .modal input { width: 100%; background: var(--bg); border: 1px solid var(--border2); color: var(--text); font-family: var(--font-mono); font-size: 13px; padding: 9px 12px; border-radius: 4px; outline: none; margin-bottom: 14px; }
+  .modal input:focus { border-color: var(--accent); }
+  .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn-cancel { background: transparent; border: 1px solid var(--border2); color: var(--text-muted); font-family: var(--font-mono); font-size: 12px; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+  .btn-confirm { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); font-family: var(--font-mono); font-size: 12px; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+  .btn-confirm:hover { background: var(--accent); color: #fff; }
+  .btn-danger { background: var(--blocked-dim); border: 1px solid var(--blocked); color: var(--blocked); font-family: var(--font-mono); font-size: 12px; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+  .btn-danger:hover { background: var(--blocked); color: #fff; }
+
+  /* ── Empty state ── */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 60vh; gap: 12px; color: var(--text-muted); font-family: var(--font-mono); font-size: 13px; }
+  .empty-state .big { font-size: 32px; opacity: 0.3; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="logo">Modeling Tracker</div>
+    <div class="divider-v"></div>
+    <div class="project-label">CAD Module Progress</div>
+  </div>
+  <div class="topbar-stats" id="global-stats"></div>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-header">Modules</div>
+    <div class="module-list" id="module-list"></div>
+    <div class="sidebar-actions">
+      <button class="btn-add-module" onclick="openAddModule()">+ Add Module</button>
+    </div>
+  </aside>
+  <main class="main" id="main-content">
+    <div class="empty-state"><div class="big">◫</div><div>Select a module to view tasks</div></div>
+  </main>
+</div>
+
+<!-- Add Module Modal -->
+<div class="modal-backdrop" id="modal-add-module">
+  <div class="modal">
+    <h3>New Module</h3>
+    <p>A fresh copy of the standard task set will be created.</p>
+    <input type="text" id="modal-module-name" placeholder="e.g. Module A, Unit 03..." />
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('modal-add-module')">Cancel</button>
+      <button class="btn-confirm" onclick="confirmAddModule()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Module Modal -->
+<div class="modal-backdrop" id="modal-delete-module">
+  <div class="modal">
+    <h3>Delete Module</h3>
+    <p id="modal-delete-msg">This will permanently delete this module and all its tasks.</p>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('modal-delete-module')">Cancel</button>
+      <button class="btn-danger" onclick="confirmDeleteModule()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORE_KEY = 'modeling-tracker-v1';
+
+async function loadData() {
+  try { const r = await window.storage.get(STORE_KEY, true); return r ? JSON.parse(r.value) : null; }
+  catch(e) { return null; }
+}
+async function saveData() {
+  try { await window.storage.set(STORE_KEY, JSON.stringify(state), true); }
+  catch(e) { console.warn('Storage error', e); }
+}
+
+const DEFAULT_SECTIONS = [
+  { name: 'Setup', tasks: ['Bounding Volumes'] },
+  { name: 'Panel-Level Structure', tasks: ['Wall Framing','Wall Sheathing','Floor Framing','Floor Sheathing','Ceiling Framing','Ceiling Sheathing','Roof Framing','Roof Sheathing'] },
+  { name: 'Panel-Level Elements', tasks: ['Interior Sheathing','Device Repairs'] },
+  { name: 'Trade Routing', tasks: ['PVC Routing','PEX Routing','Plumbing Fixtures','Mechanical Devices','Mechanical Routing','Electrical Routing'] },
+  { name: 'Miscellaneous', tasks: ['Integration Sheathing'] }
+];
+
+const STATUS_CYCLE = ['todo','in-progress','review','blocked','done'];
+const STATUS_LABELS = { todo:'To Do', 'in-progress':'In Progress', review:'Ready for Review', blocked:'Blocked', done:'Done' };
+const STATUS_CLASS  = { todo:'todo', 'in-progress':'in-progress', review:'review', blocked:'blocked', done:'done' };
+
+let state = { modules: [] };
+let activeModuleId = null;
+let pendingDeleteModuleId = null;
+let openNotes = {}; // taskId -> bool
+
+function newModule(name) {
+  return {
+    id: Date.now(),
+    name,
+    sections: DEFAULT_SECTIONS.map(s => ({
+      name: s.name,
+      collapsed: false,
+      tasks: s.tasks.map(t => ({ id: Math.random().toString(36).slice(2), name: t, status: 'todo', notes: '' }))
+    }))
+  };
+}
+
+function moduleStats(mod) {
+  const all = mod.sections.flatMap(s => s.tasks);
+  const total = all.length;
+  const done = all.filter(t => t.status === 'done').length;
+  const inProg = all.filter(t => t.status === 'in-progress').length;
+  const blocked = all.filter(t => t.status === 'blocked').length;
+  const review = all.filter(t => t.status === 'review').length;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  return { total, done, inProg, blocked, review, pct };
+}
+
+function globalStats() {
+  const all = state.modules.flatMap(m => m.sections.flatMap(s => s.tasks));
+  const total = all.length;
+  const done = all.filter(t => t.status === 'done').length;
+  const inProg = all.filter(t => t.status === 'in-progress').length;
+  const blocked = all.filter(t => t.status === 'blocked').length;
+  const review = all.filter(t => t.status === 'review').length;
+  return { total, done, inProg, blocked, review };
+}
+
+function renderSidebar() {
+  const list = document.getElementById('module-list');
+  list.innerHTML = '';
+  state.modules.forEach(mod => {
+    const s = moduleStats(mod);
+    const el = document.createElement('div');
+    el.className = 'module-item' + (mod.id === activeModuleId ? ' active' : '');
+    el.innerHTML = `
+      <div style="flex:1;min-width:0">
+        <div class="module-name">${mod.name}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
+        <div class="mini-bar"><div class="mini-bar-fill" style="width:${s.pct}%"></div></div>
+        <span class="module-pct">${s.pct}%</span>
+        <button class="btn-delete-module" title="Delete module" onclick="openDeleteModule(event,${mod.id})">×</button>
+      </div>`;
+    el.addEventListener('click', () => setActiveModule(mod.id));
+    list.appendChild(el);
+  });
+}
+
+function renderTopStats() {
+  const g = globalStats();
+  document.getElementById('global-stats').innerHTML = `
+    <div class="stat"><span class="stat-val">${state.modules.length}</span><span class="stat-label">Modules</span></div>
+    <div class="stat"><span class="stat-val" style="color:var(--done)">${g.done}</span><span class="stat-label">Done</span></div>
+    <div class="stat"><span class="stat-val" style="color:var(--review)">${g.review}</span><span class="stat-label">Review</span></div>
+    <div class="stat"><span class="stat-val" style="color:var(--in-progress)">${g.inProg}</span><span class="stat-label">In Progress</span></div>
+    <div class="stat"><span class="stat-val" style="color:var(--blocked)">${g.blocked}</span><span class="stat-label">Blocked</span></div>`;
+}
+
+function renderMain() {
+  const main = document.getElementById('main-content');
+  const mod = state.modules.find(m => m.id === activeModuleId);
+  if (!mod) {
+    main.innerHTML = `<div class="empty-state"><div class="big">◫</div><div>Select a module to view tasks</div></div>`;
+    return;
+  }
+  const s = moduleStats(mod);
+  const total = s.total || 1;
+  const donePct   = (s.done   / total * 100).toFixed(1);
+  const reviewPct = (s.review / total * 100).toFixed(1);
+  const inPct     = (s.inProg / total * 100).toFixed(1);
+  const blPct     = (s.blocked/ total * 100).toFixed(1);
+
+  let html = `
+    <div class="module-title-row">
+      <div>
+        <div class="module-title">${mod.name}</div>
+        <div class="module-subtitle">${s.total} tasks &nbsp;·&nbsp; ${s.done} done &nbsp;·&nbsp; ${s.review} for review &nbsp;·&nbsp; ${s.inProg} in progress${s.blocked ? ` &nbsp;·&nbsp; <span style="color:var(--blocked)">${s.blocked} blocked</span>` : ''}</div>
+      </div>
+    </div>
+    <div class="status-legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--todo)"></div>To Do</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--in-progress)"></div>In Progress</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--review)"></div>Ready for Review</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--blocked)"></div>Blocked</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--done)"></div>Done</div>
+      <div class="legend-item" style="margin-left:4px;color:var(--text-muted);font-size:10px;">— click dot or badge to cycle</div>
+    </div>
+    <div class="progress-section">
+      <div class="progress-bar-full">
+        <div class="progress-segments">
+          <div class="seg seg-done" style="width:${donePct}%"></div>
+          <div class="seg seg-review" style="width:${reviewPct}%"></div>
+          <div class="seg seg-in-progress" style="width:${inPct}%"></div>
+          <div class="seg seg-blocked" style="width:${blPct}%"></div>
+        </div>
+      </div>
+      <div class="progress-labels">
+        <div class="prog-label">Done <span>${s.pct}%</span></div>
+        <div class="prog-label">Review <span>${s.review}</span></div>
+        <div class="prog-label">In Progress <span>${s.inProg}</span></div>
+        <div class="prog-label">Blocked <span>${s.blocked}</span></div>
+        <div class="prog-label">Remaining <span>${s.total - s.done}</span></div>
+      </div>
+    </div>
+    <div class="section-grid">`;
+
+  mod.sections.forEach((sec, si) => {
+    const secDone = sec.tasks.filter(t => t.status === 'done').length;
+    html += `
+      <div class="section-card">
+        <div class="section-header" onclick="toggleSection(${mod.id},${si})">
+          <span class="section-name">${sec.name}</span>
+          <span class="section-progress">${secDone}/${sec.tasks.length}</span>
+        </div>
+        ${!sec.collapsed ? `
+        <div class="task-list">
+          ${sec.tasks.map((t, ti) => {
+            const isOpen = !!openNotes[t.id];
+            const hasNotes = !!(t.notes && t.notes.trim());
+            return `
+            <div class="task-item" id="item-${t.id}">
+              <div class="task-row">
+                <div class="status-dot ${STATUS_CLASS[t.status]}" onclick="cycleStatus(${mod.id},${si},${ti})" title="Click to cycle status"></div>
+                <span class="task-name-cell ${t.status === 'done' ? 'done' : ''}">${t.name}</span>
+                <div class="task-actions">
+                  <button class="btn-notes ${hasNotes ? 'has-notes' : ''}" onclick="toggleNotes('${t.id}',${mod.id},${si},${ti})" title="${hasNotes ? 'View/edit notes' : 'Add notes'}">✎</button>
+                  <span class="status-badge badge-${STATUS_CLASS[t.status]}" onclick="cycleStatus(${mod.id},${si},${ti})">${STATUS_LABELS[t.status]}</span>
+                  <button class="btn-del-task" onclick="deleteTask(${mod.id},${si},${ti})" title="Delete task">×</button>
+                </div>
+              </div>
+              <div class="notes-drawer ${isOpen ? 'open' : ''}" id="notes-${t.id}">
+                <div class="notes-label">Notes</div>
+                <textarea class="notes-textarea" id="ta-${t.id}" placeholder="Add notes, links, or references...">${t.notes || ''}</textarea>
+                <div class="notes-save-row">
+                  <button class="btn-save-notes" onclick="saveNotes('${t.id}',${mod.id},${si},${ti})">Save</button>
+                </div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="add-task-row">
+          <input class="add-task-input" type="text" placeholder="Add task..." id="inp-${mod.id}-${si}" onkeydown="if(event.key==='Enter')addTask(${mod.id},${si})"/>
+          <button class="btn-add-task" onclick="addTask(${mod.id},${si})">+ Add</button>
+        </div>` : ''}
+      </div>`;
+  });
+
+  html += `</div>`;
+  main.innerHTML = html;
+}
+
+function setActiveModule(id) {
+  activeModuleId = id;
+  renderSidebar();
+  renderMain();
+}
+
+function cycleStatus(modId, si, ti) {
+  const mod = state.modules.find(m => m.id === modId);
+  const task = mod.sections[si].tasks[ti];
+  const idx = STATUS_CYCLE.indexOf(task.status);
+  task.status = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+  saveData();
+  renderSidebar();
+  renderTopStats();
+  renderMain();
+}
+
+function toggleSection(modId, si) {
+  const mod = state.modules.find(m => m.id === modId);
+  mod.sections[si].collapsed = !mod.sections[si].collapsed;
+  renderMain();
+}
+
+function addTask(modId, si) {
+  const mod = state.modules.find(m => m.id === modId);
+  const inp = document.getElementById(`inp-${modId}-${si}`);
+  if (!inp || !inp.value.trim()) return;
+  mod.sections[si].tasks.push({ id: Math.random().toString(36).slice(2), name: inp.value.trim(), status: 'todo', notes: '' });
+  saveData(); renderSidebar(); renderTopStats(); renderMain();
+}
+
+function deleteTask(modId, si, ti) {
+  const mod = state.modules.find(m => m.id === modId);
+  mod.sections[si].tasks.splice(ti, 1);
+  saveData(); renderSidebar(); renderTopStats(); renderMain();
+}
+
+function toggleNotes(taskId, modId, si, ti) {
+  openNotes[taskId] = !openNotes[taskId];
+  // Toggle without full re-render to preserve textarea content
+  const drawer = document.getElementById(`notes-${taskId}`);
+  if (drawer) {
+    drawer.classList.toggle('open', !!openNotes[taskId]);
+    if (openNotes[taskId]) {
+      const ta = document.getElementById(`ta-${taskId}`);
+      if (ta) setTimeout(() => ta.focus(), 50);
+    }
+  }
+}
+
+function saveNotes(taskId, modId, si, ti) {
+  const ta = document.getElementById(`ta-${taskId}`);
+  if (!ta) return;
+  const mod = state.modules.find(m => m.id === modId);
+  mod.sections[si].tasks[ti].notes = ta.value;
+  saveData();
+  // Update note icon without re-render
+  const btn = ta.closest('.task-item').querySelector('.btn-notes');
+  if (btn) btn.classList.toggle('has-notes', !!(ta.value.trim()));
+  // Flash save confirmation
+  const saveBtn = ta.parentElement.nextElementSibling?.querySelector('.btn-save-notes') || ta.closest('.notes-drawer').querySelector('.btn-save-notes');
+  if (saveBtn) { saveBtn.textContent = 'Saved ✓'; setTimeout(() => saveBtn.textContent = 'Save', 1200); }
+}
+
+function openAddModule() {
+  document.getElementById('modal-module-name').value = '';
+  document.getElementById('modal-add-module').classList.add('open');
+  setTimeout(() => document.getElementById('modal-module-name').focus(), 50);
+}
+
+function openDeleteModule(e, modId) {
+  e.stopPropagation();
+  pendingDeleteModuleId = modId;
+  const mod = state.modules.find(m => m.id === modId);
+  document.getElementById('modal-delete-msg').textContent = `Delete "${mod.name}"? This will permanently remove all its tasks and data.`;
+  document.getElementById('modal-delete-module').classList.add('open');
+}
+
+function confirmDeleteModule() {
+  state.modules = state.modules.filter(m => m.id !== pendingDeleteModuleId);
+  if (activeModuleId === pendingDeleteModuleId) {
+    activeModuleId = state.modules.length > 0 ? state.modules[0].id : null;
+  }
+  pendingDeleteModuleId = null;
+  saveData();
+  closeModal('modal-delete-module');
+  renderSidebar();
+  renderTopStats();
+  renderMain();
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function confirmAddModule() {
+  const name = document.getElementById('modal-module-name').value.trim();
+  if (!name) return;
+  const mod = newModule(name);
+  state.modules.push(mod);
+  saveData();
+  closeModal('modal-add-module');
+  renderSidebar();
+  renderTopStats();
+  setActiveModule(mod.id);
+}
+
+document.getElementById('modal-module-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') confirmAddModule();
+  if (e.key === 'Escape') closeModal('modal-add-module');
+});
+
+async function init() {
+  const saved = await loadData();
+  if (saved && saved.modules) {
+    // Migrate: ensure all tasks have notes field
+    saved.modules.forEach(m => m.sections.forEach(s => s.tasks.forEach(t => { if (!t.notes) t.notes = ''; })));
+    state = saved;
+  } else {
+    state.modules = [newModule('Module A'), newModule('Module B'), newModule('Module C')];
+    await saveData();
+  }
+  renderSidebar();
+  renderTopStats();
+  if (state.modules.length > 0) setActiveModule(state.modules[0].id);
+}
+
+init();
+</script>
+</body>
+</html>
